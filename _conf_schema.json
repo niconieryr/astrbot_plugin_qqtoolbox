@@ -1,0 +1,20 @@
+{
+  "group_history": {
+    "description": "允许模型查询当前群的 QQ 历史消息",
+    "type": "bool",
+    "default": true,
+    "hint": "同时控制群聊中的按 ID 回看。AstrBot 自带的本地群历史工具有独立开关。"
+  },
+  "private_history": {
+    "description": "允许模型查询当前私聊的 QQ 历史消息",
+    "type": "bool",
+    "default": true,
+    "hint": "只查询与当前对方的聊天，不接受其他会话作为查询目标。"
+  },
+  "avatar": {
+    "description": "允许模型查看 QQ 头像",
+    "type": "bool",
+    "default": true,
+    "hint": "支持发言人、被 @ 的人、引用消息作者、机器人及指定 QQ 号。图片作为工具结果交给模型。"
+  }
+}
