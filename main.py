@@ -11,7 +11,7 @@ from astrbot.api.message_components import At, Reply
 from astrbot.api.platform import MessageType
 from astrbot.api.star import Context, Star
 
-from . import avatar, history
+from . import avatar, forwards, history, pictures
 from .history import Chat, QueryError
 
 
@@ -43,6 +43,10 @@ def reply_to(event):
         if isinstance(part, Reply):
             return part
     raise QueryError("当前消息没有引用，请指定明确的目标。")
+
+
+def anchor(event, message_id):
+    return str(reply_to(event).id) if message_id == "reply" else message_id
 
 
 def who(event, target):
@@ -126,8 +130,9 @@ class QQToolbox(Star):
         before_id: str = "",
         since: str = "",
         until: str = "",
+        message_type: str = "",
     ):
-        """查当前 QQ 群或好友私聊的历史，含机器人发言、真实消息 ID、时间、作者和内容。按时间从旧到新返回最近的匹配项。一次最多扫描 3 页，筛选时间不跳页。未找到且有 next_before_id 时可继续向前翻，不能据此断言从未发生。不要用 AstrBot 本地群历史的编号。
+        """查当前 QQ 群或好友私聊的历史，含机器人发言、真实消息 ID、时间、作者和内容。可按类型和关键词组合查找。看图用 qq_message，展开转发用 qq_forward，上下文用 qq_context。按时间从旧到新返回最近的匹配项。一次最多扫描 3 页，筛选时间不跳页。未找到且有 next_before_id 时可继续向前翻，不能据此断言从未发生。不要用 AstrBot 本地群历史的编号。
 
         Args:
             keyword(string): 可选，消息内容中的字面关键词，留空不限。
@@ -136,13 +141,12 @@ class QQToolbox(Star):
             before_id(string): 可选，上页 next_before_id 或 QQ 消息 ID，保留负号，不含该条。reply 从引用消息往前查。
             since(string): 可选，开始时间，北京时间 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。
             until(string): 可选，截止时间，格式同 since，日期包含当天。
+            message_type(string): 可选，单种类型 image 图片、file 文件、link 链接、forward 合并转发、video 视频、voice 语音、sticker 表情包、face 表情、text 文字、reply 引用、at 提及、card 卡片。
         """
         try:
             async with self.reading():
                 chat = chat_for(event)
                 bot = self.client_for(event, chat)
-                if before_id == "reply":
-                    before_id = str(reply_to(event).id)
                 return await history.search(
                     bot,
                     chat,
@@ -150,27 +154,89 @@ class QQToolbox(Star):
                     keyword,
                     who(event, sender),
                     limit,
-                    before_id,
+                    anchor(event, before_id),
                     since,
                     until,
+                    message_type,
                 )
         except QueryError as exc:
             return str(exc)
 
     @filter.llm_tool(name="qq_message")
-    async def qq_message(self, event: AstrMessageEvent, message_id: str = "reply"):
-        """回看当前 QQ 会话的一条引用或长消息。附件只显示类型。只使用引用或 qq_history 给出的真实消息 ID。
+    async def qq_message(
+        self, event: AstrMessageEvent, message_id: str = "reply", image_start: int = 1
+    ):
+        """回看当前 QQ 会话的一条消息、长文或图片。默认附上最多 4 张图片供你查看。合并转发请用 qq_forward。
 
         Args:
-            message_id(string): reply 代表当前引用，也可填 qq_history 返回的 message_id，保留负号。
+            message_id(string): reply 代表当前引用，也可填 qq_history 或 qq_context 返回的真实消息 ID，保留负号。
+            image_start(number): 从第几张图开始，默认 1，填 0 只看文字。更多图片用返回的 next_image_start。
         """
         try:
             async with self.reading():
                 chat = chat_for(event)
                 bot = self.client_for(event, chat)
-                if message_id == "reply":
-                    message_id = str(reply_to(event).id)
-                return await history.lookup(bot, chat, message_id)
+                return await pictures.message(
+                    self.client, bot, chat, anchor(event, message_id), image_start
+                )
+        except QueryError as exc:
+            return str(exc)
+
+    @filter.llm_tool(name="qq_context")
+    async def qq_context(
+        self,
+        event: AstrMessageEvent,
+        message_id: str = "reply",
+        before: int = 5,
+        after: int = 5,
+    ):
+        """查当前 QQ 会话一条消息的前后文，含该条，按时间从旧到新排列。以 center_id 标记中心。看图或长文请再用 qq_message。
+
+        Args:
+            message_id(string): 当前引用用 reply，或提供 qq_history 返回的真实 QQ 消息 ID，保留负号。
+            before(number): 前面几条，0 到 20，默认 5。
+            after(number): 后面几条，0 到 20，默认 5。
+        """
+        try:
+            async with self.reading():
+                chat = chat_for(event)
+                bot = self.client_for(event, chat)
+                return await history.context(
+                    bot, chat, anchor(event, message_id), before, after
+                )
+        except QueryError as exc:
+            return str(exc)
+
+    @filter.llm_tool(name="qq_forward")
+    async def qq_forward(
+        self,
+        event: AstrMessageEvent,
+        message_id: str = "reply",
+        path: str = "1",
+        start: int = 1,
+        image_start: int = 1,
+    ):
+        """展开当前 QQ 会话的合并转发，查看文字和图片。遇到嵌套转发，保持原 message_id 并用 child_paths 中的路径继续，最多 5 层。
+
+        Args:
+            message_id(string): 当前引用用 reply，或提供外层消息的真实 QQ 消息 ID。不要填节点编号或资源 ID。
+            path(string): 首次用 1，若原消息有多个转发可选对应序号。深入时用返回的 child_paths 之一，例如 1.3。
+            start(number): 从第几个节点开始，默认 1。翻页用 next_start，最多每页 20 个节点。
+            image_start(number): 本页从第几张图开始，默认 1，每次最多 4 张。续看用 next_image_start，填 0 只看文字。
+        """
+        try:
+            async with self.reading():
+                chat = chat_for(event)
+                bot = self.client_for(event, chat)
+                return await forwards.expand(
+                    self.client,
+                    bot,
+                    chat,
+                    anchor(event, message_id),
+                    path,
+                    start,
+                    image_start,
+                )
         except QueryError as exc:
             return str(exc)
 

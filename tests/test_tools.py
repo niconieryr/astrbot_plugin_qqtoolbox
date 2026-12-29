@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from astrbot_plugin_qqtoolbox import avatar, history
+from astrbot_plugin_qqtoolbox import avatar, history, pictures, segments
 
 
 def row(mid, text="hello", **extra):
@@ -111,7 +111,7 @@ class HistoryTests(unittest.IsolatedAsyncioTestCase):
         for wrong in (row(1, group_id=30002), row(1, self_id=10003), row(2)):
             self.bot.call_action.return_value = wrong
             with self.assertRaises(history.QueryError):
-                await history.lookup(self.bot, self.chat, "1")
+                await pictures.message(None, self.bot, self.chat, "1", 1)
 
     async def test_private_scope(self):
         self.chat = history.Chat("10001", "10002", False)
@@ -169,8 +169,10 @@ class HistoryTests(unittest.IsolatedAsyncioTestCase):
             {"type": "image", "data": {"url": "private", "file": "private"}},
             {"type": "json", "data": {"data": "private"}},
         ]
-        self.assertEqual(history.render(parts), "[引用 -123]@10003[图片][卡片]")
-        self.assertEqual(history.render("[CQ:image,file=private]文本"), "[图片]文本")
+        self.assertEqual(segments.parse(parts).text, "[引用 -123]@10003[图片][卡片]")
+        self.assertEqual(
+            segments.parse("[CQ:image,file=private]文本").text, "[图片]文本"
+        )
         self.bot.call_action.return_value = {
             "messages": [row(i, "a" * 2000) for i in range(1, 50)]
         }
@@ -178,7 +180,7 @@ class HistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已截断", result["messages"][0]["text"])
         self.assertLess(len(result["messages"]), 20)
         self.bot.call_action.return_value = row(-12, "b" * 2000)
-        detail = json.loads(await history.lookup(self.bot, self.chat, "-12"))
+        detail = json.loads(await pictures.message(None, self.bot, self.chat, "-12", 1))
         self.assertEqual(len(detail["messages"][0]["text"]), 2000)
 
 

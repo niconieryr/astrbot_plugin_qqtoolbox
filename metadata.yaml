@@ -1,7 +1,7 @@
 name: astrbot_plugin_qqtoolbox
 display_name: QQ工具箱
-desc: 让模型检索当前 QQ 群聊或私聊的漫游记录、按原始消息 ID 回看单条消息，并查看指定用户的头像。
-version: "1.0.0"
+desc: 让模型按类型检索当前 QQ 会话的聊天记录，查看历史图片、合并转发、消息前后文和用户头像。
+version: "1.1.0"
 author: niconieryr
 repo: https://github.com/niconieryr/astrbot_plugin_qqtoolbox
 astrbot_version: ">=4.30.5,<4.31"

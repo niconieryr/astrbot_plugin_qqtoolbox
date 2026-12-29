@@ -1,29 +1,42 @@
 # QQ工具箱
 
-让 AstrBot 在当前 QQ 会话中检索聊天记录、回看引用消息、查看用户头像。通过自然语言使用，模型自行决定何时调用工具。
+让 AstrBot 在当前 QQ 会话中按类型检索聊天记录、回看图片和前后文、展开合并转发、查看用户头像。通过自然语言使用，模型自行决定何时调用工具。
 
 | 你可以这样问 | 工具 | 能做什么 |
 | --- | --- | --- |
-| 「刚才谁提到了柠檬茶？把前后几句找出来。」 | `qq_history` | 查当前群或好友私聊，按关键词、发送者、北京时间筛选，向前翻页 |
-| 「我引用的这条长消息写了什么？」 | `qq_message` | 读取当前引用或按真实 QQ 消息 ID 回看单条 |
+| 「找一下小林昨天发过的文件和链接。」 | `qq_history` | 按类型、发送者、关键词和北京时间筛选，支持翻页 |
+| 「看看我上次发的照片里有什么。」 | `qq_message` | 用引用或历史消息 ID 回看长文和图片 |
+| 「我引用这条消息之前和之后各说了什么？」 | `qq_context` | 按时间顺序查看中心消息及前后各 0 至 20 条，默认各 5 条 |
+| 「展开这份聊天记录，看看里面那层转发的图片。」 | `qq_forward` | 分层展开转发，返回节点的署名、时间、文字及可读取的图片 |
 | 「看看我 @ 的人用的什么头像。」 | `qq_avatar` | 将头像作为图片返回给当前模型，不自动发到聊天里 |
 
 ## 安装与配置
 
-在 AstrBot WebUI 的插件管理中从仓库地址安装 `https://github.com/niconieryr/astrbot_plugin_qqtoolbox`。使用 Python 3.12+、AstrBot 4.30.5 至 4.30.x 和 aiocqhttp（OneBot v11）。按 [AstrBot 工具接口](https://docs.astrbot.app/dev/star/guides/ai/tools.html) 注册，需模型支持工具调用，看头像还需图像理解能力。
+在 AstrBot WebUI 的插件管理中从仓库地址安装 `https://github.com/niconieryr/astrbot_plugin_qqtoolbox`。使用 Python 3.12+、AstrBot 4.30.5 至 4.30.x 和 aiocqhttp（OneBot v11）。按 [AstrBot 工具接口](https://docs.astrbot.app/dev/star/guides/ai/tools.html) 注册，需模型支持工具调用，看图片和头像还需图像理解能力。
 
 WebUI 中可分别开关群历史、私聊历史和头像，默认均开启。无需填写密钥。工具受 AstrBot 的插件和模型工具授权限制，不额外要求管理员权限。关闭插件的群历史开关不会改变 AstrBot 内置的本地群历史功能。
 
-适配 SnowLuma 2.4.0。其他 OneBot 实现需要支持 `get_group_msg_history`、`get_friend_msg_history`、`get_msg` 和按需使用的 `get_group_member_list`。历史翻页依赖 `message_id` 锚点及 `reverse_order` 行为，历史接口并非所有 OneBot 实现均提供。
+适配 SnowLuma 2.4.0。其他 OneBot 实现需要支持 `get_group_msg_history`、`get_friend_msg_history`、`get_msg`，展开转发使用 `get_forward_msg`，刷新图片和解析群成员按需使用 `get_image` 和 `get_group_member_list`。历史翻页依赖 `message_id` 锚点及 `reverse_order` 双向查询，历史接口并非所有 OneBot 实现均提供。
 
 ## 查询范围
 
-- 历史查询固定使用触发事件的机器人账号和会话。不能指定其他群或私聊对象。单条回查同样核对会话。私聊中缺少接收方的机器人发言会被丢弃。
-- `qq_history` 支持 `keyword`、`sender`、`since`、`until`、`limit`、`before_id`。起止时间包含边界，可用日期或精确到分、秒。内容关键词按字面匹配，发送者可用完整 QQ 号、昵称或群名片片段。
+- 历史查询固定使用触发事件的机器人账号和会话。不能指定其他群或私聊对象。单条回查、前后文和展开转发都会先核对原消息归属。私聊中缺少接收方的机器人发言会被丢弃。
+- `qq_history` 支持 `keyword`、`sender`、`since`、`until`、`message_type`、`limit`、`before_id`。起止时间包含边界，可用日期或精确到分、秒。内容关键词按字面匹配，发送者可用完整 QQ 号、昵称或群名片片段。
 - 每次从最新消息或指定锚点向前扫描最多 3 页，每页请求 50 条。默认返回最近 20 条匹配项，最多 50 条，按从旧到新排列。查询时间只用于筛选已扫描的记录。空结果且有 `next_before_id` 时可继续向前查，漫游记录可能不完整。
 - `before_id` 可用返回的 `next_before_id` 或 `reply`，不包含锚点。请保留消息 ID 的负号。AstrBot 本地群历史的编号仅用于本地记录。
-- 列表内每条显示最多 800 字，长消息可用 `qq_message` 读至 12000 字。附件显示类型，图片、语音和视频不会随历史批量发给模型。
-- 头像目标支持 `sender`、`mention`、`reply`、`bot`、纯数字 QQ 号，或群内的 `name:小林`。按名查找仅在当前群内精确匹配，遇到重名请用 @ 或 QQ 号。头像来自 QQ 头像服务，可能返回缓存或默认图，不能用于验证身份。
+- `message_type` 每次选一种，可用 `image` 图片、`file` 文件、`link` 链接、`forward` 合并转发、`video` 视频、`voice` 语音、`sticker` 表情包、`face` 表情、`text` 文字、`reply` 引用、`at` 提及、`card` 卡片。文件名可用时参与关键词匹配。链接识别文本里的 HTTP(S)、www 地址和部分分享卡片。筛选只看当前层消息。
+- 列表每条最多显示 800 字。前后文按条数分配文字长度，用 `center_id` 标出中心。两者只显示附件类型，查看图片或最长 12000 字的单条消息用 `qq_message`。
+
+## 查看图片和转发
+
+- `qq_message`、`qq_context` 和 `qq_forward` 的 `message_id` 默认取当前引用，也可填真实 QQ 消息 ID。
+- `qq_forward` 每页最多 20 个节点，用 `next_start` 继续。默认打开原消息第一个转发，遇到嵌套时保持原消息 ID，将 `child_paths` 里的路径传给 `path`，最多 5 层。节点编号仅供本层定位。转发中显示的身份和时间可能由转发者填写。
+- 单条和转发每次最多附 4 张图片。用 `next_image_start` 作为下次的 `image_start` 查看本页后续图片，填 0 只看文字。仅通过指定 QQ 图片域名获取预览，单张最多 8 MiB、16777216 像素，缩至最长边 1280 像素，动图取首帧。图片缺失或失效时保留文字并标注读取失败。
+- 视频、语音和文件只显示摘要，不下载内容。群历史和私聊历史开关分别控制对应会话的全部历史工具。
+
+## 头像
+
+头像目标支持 `sender`、`mention`、`reply`、`bot`、纯数字 QQ 号，或群内的 `name:小林`。按名查找仅在当前群内精确匹配，遇到重名请用 @ 或 QQ 号。头像来自 QQ 头像服务，可能返回缓存或默认图，不能用于验证身份。
 
 ## 数据与权限
 
